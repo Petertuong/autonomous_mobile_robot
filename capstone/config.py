@@ -29,6 +29,8 @@ cell_size = 0.1  # m, side length of one cell
 UNKNOWN = 0
 FREE = 1
 OCCUPIED = 2
+hit_step = 1e-6            # m, pushes a hit point into its cell
+rounding_tolerance = 1e-9  # cells, absorbs rounding errors
 
 # Building
 building_width = 10.0  # m
