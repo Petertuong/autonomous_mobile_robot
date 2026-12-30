@@ -1,0 +1,30 @@
+"""The robot's part of a tick. Uses only the robot's own knowledge. Owner: Tuong."""
+
+from data_shapes import Building, RayDistances, WheelRates
+
+
+class Robot:
+    """What the robot knows and decides.
+
+    Attributes:
+        pose: the estimated Pose
+        grid: the Grid, the robot's map
+        path: the planned Path, or None when there is none
+        status: "driving", "goal reached" or "no path"
+    """
+
+    def __init__(self, building: Building):
+        """Start at the building's start pose, with a grid that holds only the known walls.
+
+        Returns: a new Robot.
+        Written by: Tuong
+        """
+        raise NotImplementedError
+
+    def tick(self, encoder_rates: WheelRates, ray_distances: RayDistances, dt: float) -> WheelRates:
+        """Run one tick: estimate the pose, update the map, plan if needed, choose the motion.
+
+        Returns: the capped (omega_L, omega_R) in rad/s for the world to apply.
+        Written by: Tuong
+        """
+        raise NotImplementedError
