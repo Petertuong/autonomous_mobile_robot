@@ -20,9 +20,10 @@ margin = 0.05           # m, extra clearance around the body, used for planning 
 encoder_noise = 0.01  # standard deviation of the relative error, no unit
 
 # Range sensor
-num_rays = 36
-max_ray_range = 3.0  # m, measured from the robot's center
-ray_angles = [i * 2 * math.pi / num_rays for i in range(num_rays)]  # rad, 0 = straight ahead, turning left
+num_rays = 37                # odd, so that one ray points straight ahead
+field_of_view = math.pi / 2  # rad, 45 degrees to each side of straight ahead
+max_ray_range = math.inf     # m, no distance limit
+ray_angles = [-field_of_view / 2 + i * field_of_view / (num_rays - 1) for i in range(num_rays)]  # rad, right to left, 0 = straight ahead
 
 # Grid
 cell_size = 0.1  # m, side length of one cell
