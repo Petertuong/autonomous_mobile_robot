@@ -16,6 +16,13 @@ margin = 0.05           # m, extra clearance around the body, used for planning 
 # controller = "simple"  # "simple" or "dwa"
 # drive_speed = 0.4      # m/s, speed of the simple controller, leaves room for turning
 
+# DWA
+max_acceleration = 1.0       # m/s^2, changes v by at most 0.05 m/s per tick
+max_turn_acceleration = 4.0  # rad/s^2, changes omega by at most 0.2 rad/s per tick
+num_v_samples = 7            # values of v tried per tick
+num_omega_samples = 15       # values of omega tried per tick, 7 * 15 = 105 arcs
+horizon = 1.5                # s, how far ahead each arc is simulated
+
 # Wheel encoders
 encoder_noise = 0.01  # standard deviation of the relative error, no unit
 

@@ -11,7 +11,7 @@ def update_pose(pose: Pose, encoder_rates: WheelRates, dt: float) -> tuple[Pose,
     """
     v, w = forward_kinematics(encoder_rates)
 
-    new_pose = integrate_pose(pose, v, w, dt)
+    new_pose = integrate_pose(pose, (v, w), dt)
 
     return new_pose, (v, w)
     

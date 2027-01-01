@@ -19,7 +19,11 @@ class Robot:
         Returns: a new Robot.
         Written by: Tuong
         """
-        raise NotImplementedError
+        self.pose = building.start_pose
+        self.goal = building.goal
+        self.grid = None  # TODO: Grid(building) when Phat's grid.py is done, needs: from robot.grid import Grid
+        self.path = [(2.0, 1.0), (3.0, 2.0)]  # TODO: points in m for testing, Phat's plan_path gives a list of cells
+        self.status = "driving"
 
     def tick(self, encoder_rates: WheelRates, ray_distances: RayDistances, dt: float) -> WheelRates:
         """Run one tick: estimate the pose, update the map, plan if needed, choose the motion.
