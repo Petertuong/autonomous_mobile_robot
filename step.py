@@ -1,9 +1,8 @@
 """One-tick simulation session shared by the headless and pygame front ends.
 
 A SimSession owns the true world and the robot-side objects and advances the
-simulation by exactly one tick per step() call.  Both the autonomous R1-R4
-mode and the R1 kinematics-test mode produce the same snapshot dictionary so
-the renderer can draw either mode.
+autonomous R1-R4 simulation by exactly one tick per step() call, returning a
+snapshot dictionary for the renderer.
 """
 
 import math
@@ -14,7 +13,6 @@ from robot import (
     controller_step,
     forward_kinematics,
     inverse_kinematics,
-    integrate_pose,
     read_encoders,
     update_estimated_pose,
     wrap_angle,
@@ -23,26 +21,18 @@ from sensor_map import FREE, OCCUPIED, OccupancyGrid
 from world import World
 
 
-MODE_AUTONOMOUS = "autonomous"
-MODE_KINEMATICS = "kinematics"
-
-
 class SimSession:
-    """Run one simulation, one tick at a time."""
+    """Run one autonomous R1-R4 simulation, one tick at a time."""
 
-    def __init__(self, p, mode=MODE_AUTONOMOUS):
+    def __init__(self, p):
         """Set up the true world, robot map and initial state.
 
         Inputs:
             p: parameter dict (see config.DEFAULTS)
-            mode: MODE_AUTONOMOUS for R1-R4, or MODE_KINEMATICS for R1 only
         Returns:
             None; initialises the session with status "running"
         """
-        if mode not in (MODE_AUTONOMOUS, MODE_KINEMATICS):
-            raise ValueError(f"unknown mode: {mode}")
         self.p = p
-        self.mode = mode
 
         # TRUE WORLD
         self.world = World(p)
@@ -111,11 +101,7 @@ class SimSession:
         self.tick += 1
         self.safety_fired = False
         self.replanned = False
-
-        if self.mode == MODE_KINEMATICS:
-            self._step_kinematics(verbose)
-        else:
-            self._step_autonomous(verbose)
+        self._step_autonomous(verbose)
 
         if self.status == "running" and self.tick >= self.max_steps:
             self.status = "timeout"
@@ -234,56 +220,18 @@ class SimSession:
                   f"est=({self.est_pose[0]:.2f},{self.est_pose[1]:.2f})")
 
     # ------------------------------------------------------------------
-    def _step_kinematics(self, verbose):
-        """Run one R1 kinematics-test tick using the form's wheel speeds.
-
-        Inputs:
-            verbose: if True, print periodic progress lines
-        Returns:
-            None; updates the true pose and reported kinematics in place
-        """
-        p = self.p
-        r, L, dt = self.r, self.L, self.dt
-        v_left = p["v_left"]
-        v_right = p["v_right"]
-        self.ranges = self.world.cast_rays(self.world.pose, self.angles,
-                                           p["max_range"])
-        v, omega = forward_kinematics(v_left, v_right, r, L)
-        self.desired_v, self.desired_omega = v, omega
-        self.v_left, self.v_right = v_left, v_right
-
-        before = self.world.pose
-        self.world.pose = integrate_pose(before, v, omega, dt)
-        if self.world.collides(*self.world.pose[:2], p["body_radius"]):
-            self.world.collided = True
-            self.world.pose = before
-            self.collisions += 1
-            if verbose:
-                print(f"collision tick {self.tick}: true=({before[0]:.2f},"
-                      f"{before[1]:.2f})")
-        self.v, self.omega = v, omega
-        self.fk_v, self.fk_omega = v, omega
-        self.true_left, self.true_right = v_left, v_right
-
-        if verbose and self.tick % 20 == 0:
-            print(f"tick {self.tick:4d} true=({self.world.pose[0]:.2f},"
-                  f"{self.world.pose[1]:.2f},"
-                  f"{math.degrees(self.world.pose[2]):.0f}deg) "
-                  f"v={v:.2f} omega={omega:.2f}")
-
-    # ------------------------------------------------------------------
     def snapshot(self):
-        """Return a read-only view of the current state for drawing/HUD.
+        """Return a view of the current state for drawing/HUD.
 
         Inputs:
             none
         Returns:
-            dict with mode, tick/time/status, poses, map, path, sensor rays,
+            dict with tick/time/status, poses, map, path, sensor rays,
             kinematics values and safety/replan flags
         """
         map_counts = self._map_counts()
         return {
-            "mode": self.mode,
+            "params": self.p,
             "tick": self.tick,
             "time_s": self.tick * self.dt,
             "status": self.status,
