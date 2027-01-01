@@ -1,6 +1,7 @@
 """The robot's part of a tick. Uses only the robot's own knowledge. Owner: Tuong."""
 
 from data_shapes import Building, RayDistances, WheelRates
+from robot.grid import Grid
 
 
 class Robot:
@@ -21,7 +22,7 @@ class Robot:
         """
         self.pose = building.start_pose
         self.goal = building.goal
-        self.grid = None  # TODO: Grid(building) when Phat's grid.py is done, needs: from robot.grid import Grid
+        self.grid = Grid(building)
         self.path = [(2.0, 1.0), (3.0, 2.0)]  # TODO: points in m for testing, Phat's plan_path gives a list of cells
         self.status = "driving"
 
