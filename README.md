@@ -23,16 +23,23 @@ Other entry points:
 
 ## Start form
 
-Every parameter is prefilled from `config.DEFAULTS`; leave a field blank or
-unchanged to keep its default. `Tab` or click moves between fields, typing
-edits the active field, `Backspace` deletes, right-click resets a field to its
-default, `Enter` or **START** launches the autonomous run, `H` or **HISTORY**
-opens saved runs, `Esc` quits.
+Only three parameters are editable in the window, prefilled from
+`config.DEFAULTS`: `seed`, `noise_std` and `obstacles`. All robot, controller,
+map and sensor constants stay fixed in `config.py`.
+
+Start and goal are picked on the **SETUP MAP** instead of typed:
+click **SET START** then click the map (snaps to the 0.1 m grid and stays
+clear of the walls); the mode auto-switches to **SET GOAL**, click again to
+place the goal. The coordinates are shown under the buttons. `Tab` or click
+moves between the three fields, typing edits the active field, `Backspace`
+deletes, right-click resets a field to its default, `Enter` or **START**
+launches the run, `H` or **HISTORY** opens saved runs, `Esc` quits.
 
 **HISTORY** (same window) lists saved runs newest first with seed, status,
-ticks, error, event/collision counts and timestamp; click a run or use
-`Up/Down` + `Enter` to replay it. `Esc`/BACK returns to the form. No separate
-CLI is needed to view history or replay.
+ticks, error, event/collision counts and timestamp. Click a row (or
+`Up/Down` + `Enter`) to replay it; click its **RERUN** button (or press `R`)
+to launch a new live run with that run's saved parameters. `Esc`/BACK returns
+to the form. No separate CLI is needed to view history, replay or rerun.
 
 ## Controls during a run
 
@@ -47,7 +54,7 @@ CLI is needed to view history or replay.
 | `Esc` | quit |
 
 The simulation advances one fixed tick (`dt`) per rendered frame, capped at
-60 FPS. Units are metres, seconds and radians; only `view.py` converts to pixels.
+60 FPS. Units are metres, seconds and radians; only `ui/view.py` converts to pixels.
 
 ## Saving, inspecting and replaying runs
 
@@ -103,10 +110,12 @@ Side-by-side panels on a shared scale with x/y axes and tick labels in metres:
 - **ROBOT'S MAP** (right, what the robot believes; only input to the planner):
   occupancy grid with unknown / free / occupied cells, planned path, current
   target point, estimated pose `E` (orange outline).
-- **Floating frosted-glass stats card** at the bottom (blurred backdrop +
-  rounded card): seed, time, tick, status, collisions; the kinematics chain
-  `desired (v, ω) → wheels (vL, vR) → FK (v, ω)`; safety-stop and replan
-  badges; true vs estimated pose and error; free/occupied/unknown cell counts.
+- **Floating frosted-glass stats card** at the bottom (blurred backdrop,
+  sharp corners): stat tiles (seed, time, tick, status, collisions, drift);
+  the kinematics chain `DESIRED -> WHEELS -> FK` (blue / orange / green;
+  wheels shown as angular rates `ωL`, `ωR` in rad/s) with `REPLAN` /
+  `SAFETY STOP` badges; true vs estimated pose and free/occupied/unknown map
+  counts.
 
 Walls are occupied in the map from the start; obstacles enter only through
 sensor rays. Trails are shown by default (toggle with `2`).
@@ -115,56 +124,73 @@ sensor rays. Trails are shown by default (toggle with `2`).
 
 ```
 capstone/
-├── main.py        # pygame app: start form, session loop, events; headless CLI
-├── config.py      # default parameters, UI layout constants and colours
-├── step.py        # SimSession: one-tick autonomous R1-R4 stepper + snapshots
-├── view.py        # pygame renderer: panels, axes, poses, path, rays, glass HUD
-├── world.py       # TRUE WORLD: walls, seed obstacles, true pose, ray casting
-├── robot.py       # R1 FK/IK/integrate, R2 encoders+odometry, simple controller
-├── sensor_map.py  # R3 occupancy grid, ray marking, inflated planning grid
-├── planner.py     # R4 BFS planner, blocked-path check, nearest free cell
-├── runlog.py      # run recording, JSON save/load, grid keyframes, replay snapshots
-├── replay.py      # pygame replay viewer for a saved run file
-├── inspect_run.py # CLI inspector for saved run files
+├── main.py                 # entry only: headless CLI or launch the pygame app
+├── config.py               # simulation defaults/constants only
+├── core/                   # PURE robot logic + simulation (no pygame imports)
+│   ├── flow.py             # ★ SimSession + the readable one-tick pipeline
+│   ├── types.py            # shared aliases: Pose, Point, Cell, Velocity, WheelRates, ...
+│   ├── world.py            # TRUE WORLD: walls, seed obstacles, rays, collisions
+│   ├── kinematics.py       # R1: FK/IK in wheel angular rates, cap, pose integration
+│   ├── odometry.py         # R2: encoder noise + estimated pose update
+│   ├── controller.py       # controller + safety-stop rule (pure functions)
+│   ├── grid.py             # R3: occupancy grid, exact ray marking, inflation
+│   └── planner.py          # R4: BFS, blocked-path check, goal fallback
+├── runlog.py               # save/load run files + replay snapshot builder
+├── ui/                     # PYGAME ONLY: rendering and screens
+│   ├── theme.py            # colors, layout, font sizes
+│   ├── view.py             # draw panels, robot, glass HUD, timeline
+│   ├── form.py             # start form + clickable setup map picker
+│   ├── history.py          # saved-runs list: replay / rerun
+│   ├── replay.py           # replay viewer navigation
+│   └── app.py              # window loop + state machine
+├── inspect_run.py          # optional CLI inspector for saved runs
 └── tests/
-    ├── test_kinematics.py   # R1 formulas and integration
-    ├── test_core.py         # R2 sigma=0, R3 rays/inflation, R4 planner, loop
-    └── test_runlog.py       # grid encode/decode, save/load round-trip, replay snapshots
+    ├── test_kinematics.py
+    ├── test_odometry.py
+    ├── test_grid.py
+    ├── test_planner.py
+    ├── test_flow.py
+    ├── test_runlog.py
+    └── test_structure.py
 ```
 
-Boundary rule: only `main.py` creates both `World` and `OccupancyGrid`; the
-robot side receives only encoder readings and ray distances each tick.
-`view.py` only reads snapshots and never changes simulation state.
+Import rule: `core/` imports only stdlib, `config`, and other `core` modules —
+never `pygame`, `ui`, or `runlog`. `ui/` renders read-only snapshots from
+`core/flow.py`; `ui/view.py` is the only file that converts metres to pixels.
+All functions use type hints (`Pose`, `Point`, `Cell`, `Velocity`,
+`WheelRates`, `RayDistances`, `Path`, `Grid`, `PlanningGrid`, ...) defined in
+`core/types.py`.
 
-### One tick (`step.py`)
+### One tick (`core/flow.py`)
 
 1. Sense: rays cast from the true pose; encoders read true wheel speeds + noise.
 2. Estimate pose from noisy encoder readings with forward kinematics (R2).
 3. Update the occupancy grid from the rays starting at the estimated pose (R3).
-4. Inflate occupied cells (`body_radius + margin`); plan/replan with BFS if
-   there is no path or the cached path is blocked (R4).
+4. Inflate occupied cells (`body_radius + margin + 0.5·cell`); plan/replan with
+   BFS if there is no path or the cached path is blocked (R4).
 5. Controller chooses `(v, ω)` toward a look-ahead point on the path.
 6. Safety stop: raw forward rays closer than `body_radius + margin + |v|·dt`
-   (or any ray closer than `body_radius`) force `v = 0`; turning stays allowed.
-7. Inverse kinematics → `(v_left, v_right)` → true world moves only through
-   these wheel speeds (R1).
+   (or any ray closer than `body_radius + margin`) force `v = 0`; turning
+   stays allowed.
+7. Inverse kinematics → `(ωL, ωR)` rad/s → cap at `max_wheel_speed`
+   (`limit_wheel_speeds`) → forward kinematics → true world moves only
+   through these wheel rates (R1). A real body collision ends the run with
+   status `collision`.
 8. Draw true world, map, poses, path, glass HUD (draw only, read only).
 
 ## Tests
 
 ```bash
-.venv/bin/python tests/test_kinematics.py
-.venv/bin/python tests/test_core.py
-.venv/bin/python tests/test_runlog.py
+for f in tests/test_*.py; do .venv/bin/python "$f" || break; done
 ```
 
-`test_core.py` checks: sigma=0 estimated pose equals true pose; ray hit marks
-free/occupied; no-hit ray marks free up to max range with no occupied cell;
-known walls are never overwritten; inflation blocks cells within radius+margin;
-BFS finds a path and returns None when blocked; default autonomous run reaches
-the goal with zero collisions. `test_runlog.py` checks grid encode/decode,
-full-run save/load events/keyframes against the live grids, replay snapshot
-fields and aborted-run saving.
+- `test_kinematics.py` — R1 formulas and integration
+- `test_odometry.py` — R2 sigma=0 estimate equals true pose
+- `test_grid.py` — R3 ray marking, known walls, inflation, point snapping
+- `test_planner.py` — R4 BFS path/no path and blocked-goal fallback
+- `test_flow.py` — default autonomous run reaches the goal with 0 collisions
+- `test_runlog.py` — grid encode/decode, save/load round-trip, replay snapshots
+- `test_structure.py` — `core/` never imports pygame or `ui`
 
 ## Demo script (about 10 minutes per team)
 
@@ -174,8 +200,8 @@ fields and aborted-run saving.
    the planned path visible at once; obstacles appear in the map only after
    rays hit them; the path changes when a newly seen obstacle blocks it (red
    replanning highlight and `REPLAN` badge).
-3. Walkthrough one tick of `step.py`: sense → estimate → map → plan → control
-   → safety → IK → move.
+3. Walkthrough one tick of `core/flow.py`: sense → estimate → map → plan →
+   control → safety → IK → move.
 4. Board questions: write forward kinematics
    `v = (v_right + v_left)/2`, `ω = (v_right − v_left)/L`; equal speeds =
    straight, opposite speeds = spin in place.

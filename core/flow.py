@@ -7,24 +7,31 @@ snapshot dictionary for the renderer.
 
 import math
 import random
+from typing import Any
 
-from planner import nearest_unblocked, path_blocked, plan_path
-from robot import (
-    controller_step,
+from core.controller import apply_safety_stop, controller_step
+from core.grid import FREE, OCCUPIED, OccupancyGrid
+from core.kinematics import (
     forward_kinematics,
     inverse_kinematics,
-    read_encoders,
-    update_estimated_pose,
+    limit_wheel_speeds,
     wrap_angle,
 )
-from sensor_map import FREE, OCCUPIED, OccupancyGrid
-from world import World
+from core.odometry import read_encoders, update_estimated_pose
+from core.planner import (
+    nearest_unblocked,
+    nearest_unblocked_goal,
+    path_blocked,
+    plan_path,
+)
+from core.types import Params
+from core.world import World
 
 
 class SimSession:
     """Run one autonomous R1-R4 simulation, one tick at a time."""
 
-    def __init__(self, p):
+    def __init__(self, p: Params) -> None:
         """Set up the true world, robot map and initial state.
 
         Inputs:
@@ -52,14 +59,13 @@ class SimSession:
         self.planning_grid = None
         self.target = None
 
-        self.true_left = 0.0
-        self.true_right = 0.0
+        self.true_rates = (0.0, 0.0)       # true applied WheelRates (rad/s)
         self.desired_v = 0.0
         self.desired_omega = 0.0
         self.v = 0.0
         self.omega = 0.0
-        self.v_left = 0.0
-        self.v_right = 0.0
+        self.omega_left = 0.0
+        self.omega_right = 0.0
         self.fk_v = 0.0
         self.fk_omega = 0.0
         self.ranges = self.world.cast_rays(
@@ -75,7 +81,7 @@ class SimSession:
 
     # ------------------------------------------------------------------
     @property
-    def active(self):
+    def active(self) -> bool:
         """True while the run is still going.
 
         Inputs:
@@ -86,7 +92,7 @@ class SimSession:
         return self.status == "running"
 
     # ------------------------------------------------------------------
-    def step(self, verbose=False):
+    def step(self, verbose: bool = False) -> dict[str, Any]:
         """Advance the simulation by exactly one tick.
 
         Inputs:
@@ -108,7 +114,7 @@ class SimSession:
         return self.snapshot()
 
     # ------------------------------------------------------------------
-    def _step_autonomous(self, verbose):
+    def _step_autonomous(self, verbose: bool) -> None:
         """Run one full R1-R4 tick (sense, estimate, map, plan, act, move).
 
         Inputs:
@@ -123,12 +129,12 @@ class SimSession:
         # 1. Sense (true pose casts the rays; true wheel speeds feed encoders)
         self.ranges = self.world.cast_rays(self.world.pose, self.angles,
                                            p["max_range"])
-        meas_l, meas_r = read_encoders(self.true_left, self.true_right,
-                                       p["noise_std"], self.rng)
+        encoder_rates = read_encoders(self.true_rates, p["noise_std"],
+                                      self.rng)
 
         # 2. Estimate pose from noisy encoders (R2)
-        self.est_pose, _, _ = update_estimated_pose(
-            self.est_pose, meas_l, meas_r, r, L, dt
+        self.est_pose, _ = update_estimated_pose(
+            self.est_pose, encoder_rates, r, L, dt
         )
 
         # 3. Update the occupancy grid (R3)
@@ -140,15 +146,19 @@ class SimSession:
             p["body_radius"], p["margin"]
         )
         start_cell = self.grid.point_to_cell(self.est_pose[0], self.est_pose[1])
-        goal_cell = self.grid.point_to_cell(goal[0], goal[1])
         if self.path is None or path_blocked(self.path, self.planning_grid):
             if self.path is not None:
                 self.replanned = True
             # If inflation covers our own cell, plan from the nearest free cell.
             plan_start = nearest_unblocked(self.planning_grid, start_cell)
-            self.path = (None if plan_start is None
+            # If inflation covers the goal cell (e.g. a drifted occupancy cell
+            # near a wall), aim for the closest unblocked cell still within
+            # goal tolerance so a visible clear path is not reported as none.
+            plan_goal = nearest_unblocked_goal(
+                self.planning_grid, goal, p["cell"], p["target_tol"])
+            self.path = (None if plan_start is None or plan_goal is None
                          else plan_path(self.planning_grid, plan_start,
-                                        goal_cell))
+                                        plan_goal))
 
         if math.hypot(goal[0] - self.est_pose[0],
                       goal[1] - self.est_pose[1]) <= p["target_tol"]:
@@ -180,38 +190,42 @@ class SimSession:
                                    p["omega_max"], p["k_theta"])
         self.desired_v, self.desired_omega = v, omega
 
-        # Safety stop from the raw forward rays (overrides linear speed only;
+        # Safety stop from the raw ranges (overrides linear speed only;
         # turning on the spot stays allowed).
-        stop_dist = p["body_radius"] + p["margin"] + abs(v) * dt
+        v, omega, self.safety_fired = apply_safety_stop(
+            v, omega, self.angles, self.ranges,
+            p["body_radius"], p["margin"], dt
+        )
         forward_ranges = [
             d for a, d in zip(self.angles, self.ranges)
             if abs(wrap_angle(a)) <= math.pi / 4.0 + 1e-9
         ]
-        if forward_ranges and min(forward_ranges) < stop_dist:
-            v = 0.0
-            self.safety_fired = True
-        # Never translate while anything is within the body radius.
-        if self.ranges and min(self.ranges) < p["body_radius"]:
-            v = 0.0
-            self.safety_fired = True
 
-        # 6. Inverse kinematics -> wheel speeds (R1)
-        v_left, v_right = inverse_kinematics(v, omega, r, L)
-        self.v_left, self.v_right = v_left, v_right
-        # Forward kinematics on the wheel speeds actually applied (R1)
-        self.fk_v, self.fk_omega = forward_kinematics(v_left, v_right, r, L)
+        # 6. Inverse kinematics -> wheel rates, then cap them (R1)
+        wheel_rates = inverse_kinematics((v, omega), r, L)
+        wheel_rates = limit_wheel_speeds(wheel_rates, p["max_wheel_speed"])
+        self.omega_left, self.omega_right = wheel_rates
+        # Forward kinematics on the wheel rates actually applied (R1)
+        self.fk_v, self.fk_omega = forward_kinematics(wheel_rates, r, L)
         self.v, self.omega = self.fk_v, self.fk_omega
 
-        # 7. True motion happens only through those wheel speeds (R1)
+        # 7. True motion happens only through those wheel rates (R1)
         before = self.world.pose
-        self.world.step(v_left, v_right, r, L, dt)
-        if self.world.pose == before and (v_left != 0.0 or v_right != 0.0):
+        self.world.step(wheel_rates, r, L, dt)
+        if self.world.pose == before and (wheel_rates[0] != 0.0
+                                          or wheel_rates[1] != 0.0):
             self.collisions += 1
             if verbose:
                 print(f"collision tick {self.tick}: true=({before[0]:.2f},"
-                      f"{before[1]:.2f}) vL={v_left:.2f} vR={v_right:.2f} "
+                      f"{before[1]:.2f}) wL={wheel_rates[0]:.2f} "
+                      f"wR={wheel_rates[1]:.2f} "
                       f"minfwd={min(forward_ranges):.2f}")
-        self.true_left, self.true_right = v_left, v_right
+            # Stop the run on a real body collision: letting the true robot
+            # stay stuck while the estimated pose keeps integrating would
+            # create a fake "goal reached" with a huge drifted estimate.
+            self.status = "collision"
+            return
+        self.true_rates = wheel_rates
 
         if verbose and self.tick % 20 == 0:
             print(f"tick {self.tick:4d} true=({self.world.pose[0]:.2f},"
@@ -220,7 +234,7 @@ class SimSession:
                   f"est=({self.est_pose[0]:.2f},{self.est_pose[1]:.2f})")
 
     # ------------------------------------------------------------------
-    def snapshot(self):
+    def snapshot(self) -> dict[str, Any]:
         """Return a view of the current state for drawing/HUD.
 
         Inputs:
@@ -251,8 +265,8 @@ class SimSession:
             "desired_omega": self.desired_omega,
             "v": self.v,
             "omega": self.omega,
-            "v_left": self.v_left,
-            "v_right": self.v_right,
+            "omega_left": self.omega_left,
+            "omega_right": self.omega_right,
             "fk_v": self.fk_v,
             "fk_omega": self.fk_omega,
             "safety_fired": self.safety_fired,
@@ -261,7 +275,7 @@ class SimSession:
             "collided": self.world.collided,
         }
 
-    def _map_counts(self):
+    def _map_counts(self) -> tuple[int, int, int]:
         """Count occupancy-grid cells per state.
 
         Inputs:
@@ -275,7 +289,7 @@ class SimSession:
         return free, occupied, total - free - occupied
 
     # ------------------------------------------------------------------
-    def summary(self):
+    def summary(self) -> dict[str, Any]:
         """Return the end-of-run summary dict used by the headless CLI.
 
         Inputs:

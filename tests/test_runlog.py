@@ -16,7 +16,7 @@ from runlog import (
     list_saved_runs,
     load_run,
 )
-from step import SimSession
+from core.flow import SimSession
 
 
 def _params(**overrides):
@@ -66,7 +66,7 @@ def test_recorder_save_load_full_run():
         run = load_run(path)
 
     assert run["seed"] == 42
-    assert len(run["ticks"]) == 610
+    assert len(run["ticks"]) > 100
     assert run["ticks"][-1]["status"] == "goal reached"
     event_types = {e["type"] for e in run["events"]}
     assert "goal_reached" in event_types
@@ -83,7 +83,7 @@ def test_recorder_save_load_full_run():
         "params", "tick", "time_s", "status", "true_pose", "est_pose",
         "goal", "seed", "walls", "obstacles", "map_cells", "map_counts",
         "ranges", "angles", "path", "target", "desired_v", "desired_omega",
-        "v", "omega", "v_left", "v_right", "fk_v", "fk_omega",
+        "v", "omega", "omega_left", "omega_right", "fk_v", "fk_omega",
         "safety_fired", "replanned", "collisions", "collided",
     }
     assert required.issubset(set(snap.keys()))

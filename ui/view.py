@@ -1,20 +1,25 @@
 """Pygame renderer: side-by-side TRUE WORLD and ROBOT'S MAP with glass HUD.
 
 This is the only module that converts metres to pixels.  It reads snapshot
-dictionaries produced by step.SimSession and never changes simulation state.
+dictionaries produced by core.flow.SimSession and never changes simulation state.
 """
 
+from __future__ import annotations
+
 import math
+from typing import Any
 
 import pygame
 
-import config
+from core.types import Point, Pose, Rect
+from ui import theme as config
 
 
 class Panel:
     """Maps world coordinates in metres onto one square screen panel."""
 
-    def __init__(self, x0, y0, size, map_w, map_h, pad):
+    def __init__(self, x0: int, y0: int, size: int, map_w: float,
+                 map_h: float, pad: int) -> None:
         """Create a panel geometry with a y-up world fitted inside it.
 
         Inputs:
@@ -40,7 +45,7 @@ class Panel:
         self.map_w = map_w
         self.map_h = map_h
 
-    def world_to_screen(self, wx, wy):
+    def world_to_screen(self, wx: float, wy: float) -> tuple[int, int]:
         """Convert a world point (metres, y up) to screen pixels (y down).
 
         Inputs:
@@ -52,7 +57,19 @@ class Panel:
         sy = self.map_bottom - wy * self.scale
         return int(round(sx)), int(round(sy))
 
-    def metres_to_px(self, metres):
+    def screen_to_world(self, sx: float, sy: float) -> Point:
+        """Convert screen pixels back to world coordinates in metres.
+
+        Inputs:
+            sx, sy: screen pixel coordinates
+        Returns:
+            (wx, wy) world coordinates in metres (y up)
+        """
+        wx = (sx - self.map_left) / self.scale
+        wy = (self.map_bottom - sy) / self.scale
+        return wx, wy
+
+    def metres_to_px(self, metres: float) -> float:
         """Convert a length in metres to pixels using the panel scale.
 
         Inputs:
@@ -62,7 +79,7 @@ class Panel:
         """
         return metres * self.scale
 
-    def rect_to_screen(self, rect):
+    def rect_to_screen(self, rect: Rect) -> pygame.Rect:
         """Convert a world rectangle to a pygame.Rect.
 
         Inputs:
@@ -80,7 +97,7 @@ class Panel:
                            max(1, int(round(bottom - top))))
 
 
-def create_fonts():
+def create_fonts() -> dict[str, pygame.font.Font]:
     """Create the larger, clearer fonts used by the view.
 
     Inputs:
@@ -88,7 +105,7 @@ def create_fonts():
     Returns:
         dict mapping logical font names to pygame.font.Font objects
     """
-    def font(size, bold=False):
+    def font(size: int, bold: bool = False) -> pygame.font.Font:
         """Create one system font at the requested size.
 
         Inputs:
@@ -107,10 +124,14 @@ def create_fonts():
         "hud_small": font(16),
         "hud_bold": font(21),
         "label": font(19, True),
+        "stat_label": font(14, True),
+        "stat_value": font(22, True),
+        "hud_chain": font(18),
+        "hud_info": font(18),
     }
 
 
-def fmt_number(value):
+def fmt_number(value: float) -> str:
     """Format a float to two decimals, avoiding negative zero.
 
     Inputs:
@@ -123,7 +144,9 @@ def fmt_number(value):
     return f"{value:.2f}"
 
 
-def draw_text(screen, text, font, color, pos, anchor="topleft"):
+def draw_text(screen: pygame.Surface, text: Any, font: pygame.font.Font,
+              color: tuple[int, int, int], pos: tuple[int, int],
+              anchor: str = "topleft") -> None:
     """Draw a text string on the screen.
 
     Inputs:
@@ -141,7 +164,8 @@ def draw_text(screen, text, font, color, pos, anchor="topleft"):
     screen.blit(image, rect)
 
 
-def draw_panel_frame(screen, panel, title, fonts):
+def draw_panel_frame(screen: pygame.Surface, panel: Panel, title: str,
+                     fonts: dict[str, pygame.font.Font]) -> None:
     """Draw a panel background, border and short title.
 
     Inputs:
@@ -152,14 +176,17 @@ def draw_panel_frame(screen, panel, title, fonts):
     Returns:
         None; draws onto the screen surface
     """
-    pygame.draw.rect(screen, config.COL_PANEL_BG, panel.rect, border_radius=10)
+    pygame.draw.rect(screen, config.COL_PANEL_BG, panel.rect, border_radius=0)
     pygame.draw.rect(screen, config.COL_GRID, panel.rect, width=2,
-                     border_radius=10)
+                     border_radius=0)
     draw_text(screen, title, fonts["title"], config.COL_TEXT,
               (panel.x0 + panel.size // 2, panel.y0 - 10), "midbottom")
 
 
-def draw_axes_and_grid(screen, panel, fonts, tick_step=None, show_grid=True):
+def draw_axes_and_grid(screen: pygame.Surface, panel: Panel,
+                       fonts: dict[str, pygame.font.Font],
+                       tick_step: float | None = None,
+                       show_grid: bool = True) -> None:
     """Draw x/y axes, tick labels in metres and optional grid lines.
 
     Inputs:
@@ -226,7 +253,8 @@ def draw_axes_and_grid(screen, panel, fonts, tick_step=None, show_grid=True):
                 int((panel.map_top + panel.map_bottom) / 2))))
 
 
-def draw_world_rects(screen, panel, rects, color):
+def draw_world_rects(screen: pygame.Surface, panel: Panel,
+                     rects: list[Rect], color: tuple[int, int, int]) -> None:
     """Draw a list of world rectangles onto a panel.
 
     Inputs:
@@ -241,7 +269,9 @@ def draw_world_rects(screen, panel, rects, color):
         pygame.draw.rect(screen, color, panel.rect_to_screen(rect))
 
 
-def draw_markers(screen, panel, snap, fonts):
+def draw_markers(screen: pygame.Surface, panel: Panel,
+                 snap: dict[str, Any],
+                 fonts: dict[str, pygame.font.Font]) -> None:
     """Draw the start marker and goal marker on a panel.
 
     Inputs:
@@ -273,7 +303,8 @@ def draw_markers(screen, panel, snap, fonts):
               goal_pos, goal_anchor)
 
 
-def _robot_point(cx, cy, ux, uy, px, py, lx, ly):
+def _robot_point(cx: float, cy: float, ux: float, uy: float,
+                 px: float, py: float, lx: float, ly: float) -> tuple[int, int]:
     """Convert local robot-frame pixel offsets into a screen point.
 
     Inputs:
@@ -288,8 +319,10 @@ def _robot_point(cx, cy, ux, uy, px, py, lx, ly):
             int(round(cy + lx * uy + ly * py)))
 
 
-def draw_robot_pose(screen, panel, pose, color, label, radius_m,
-                    label_side="above", fonts=None):
+def draw_robot_pose(screen: pygame.Surface, panel: Panel, pose: Pose,
+                    color: tuple[int, int, int], label: str,
+                    radius_m: float, label_side: str = "above",
+                    fonts: dict[str, pygame.font.Font] | None = None) -> None:
     """Draw a rounded robot body with two side wheels and a heading arrow.
 
     Inputs:
@@ -306,43 +339,46 @@ def draw_robot_pose(screen, panel, pose, color, label, radius_m,
     """
     x, y, theta = pose
     cx, cy = panel.world_to_screen(x, y)
-    rvis = max(11.0, panel.metres_to_px(radius_m))
+    rvis = max(12.0, panel.metres_to_px(radius_m))
     ux, uy = math.cos(theta), -math.sin(theta)
     px, py = -uy, ux
 
-    half_len = rvis * 0.55
-    cap_r = rvis * 0.72
-    points = []
-    for i in range(8):
-        t = math.pi / 2 + math.pi * i / 7
-        points.append(_robot_point(cx, cy, ux, uy, px, py,
-                                   -half_len + cap_r * math.cos(t),
-                                   cap_r * math.sin(t)))
-    for i in range(8):
-        t = -math.pi / 2 + math.pi * i / 7
-        points.append(_robot_point(cx, cy, ux, uy, px, py,
-                                   half_len + cap_r * math.cos(t),
-                                   cap_r * math.sin(t)))
+    # Sharp angular chassis with a pointed nose so heading reads instantly.
+    local = [
+        (1.55 * rvis, 0.0),
+        (0.55 * rvis, 0.82 * rvis),
+        (-1.05 * rvis, 0.82 * rvis),
+        (-1.05 * rvis, -0.82 * rvis),
+        (0.55 * rvis, -0.82 * rvis),
+    ]
+    points = [_robot_point(cx, cy, ux, uy, px, py, lx, ly)
+              for lx, ly in local]
     pygame.draw.polygon(screen, (34, 38, 46), points)
     pygame.draw.polygon(screen, color, points, 2)
 
+    # Two sharp side wheels (one per driven wheel).
     for side in (-1, 1):
-        wheel_y = side * (cap_r + 3.0)
-        start = _robot_point(cx, cy, ux, uy, px, py,
-                             -half_len * 0.75, wheel_y)
-        end = _robot_point(cx, cy, ux, uy, px, py,
-                           half_len * 0.75, wheel_y)
-        pygame.draw.line(screen, color, start, end, 4)
+        wheel_y = side * (0.82 * rvis + 3.2)
+        wheel = [
+            (0.32 * rvis, wheel_y - 2.2),
+            (-0.78 * rvis, wheel_y - 2.2),
+            (-0.78 * rvis, wheel_y + 2.2),
+            (0.32 * rvis, wheel_y + 2.2),
+        ]
+        wpts = [_robot_point(cx, cy, ux, uy, px, py, lx, ly)
+                for lx, ly in wheel]
+        pygame.draw.polygon(screen, color, wpts)
 
-    nose = _robot_point(cx, cy, ux, uy, px, py, half_len + cap_r + 1, 0)
-    tip = _robot_point(cx, cy, ux, uy, px, py,
-                       half_len + cap_r + rvis * 1.35, 0)
-    pygame.draw.line(screen, color, nose, tip, 3)
-    left = _robot_point(cx, cy, ux, uy, px, py,
-                        half_len + cap_r + rvis * 1.35 - 6, 4)
-    right = _robot_point(cx, cy, ux, uy, px, py,
-                         half_len + cap_r + rvis * 1.35 - 6, -4)
-    pygame.draw.polygon(screen, color, [tip, left, right])
+    # Centre heading arrow pointing to the nose.
+    tail = _robot_point(cx, cy, ux, uy, px, py, -0.1 * rvis, 0)
+    nose = _robot_point(cx, cy, ux, uy, px, py, 1.15 * rvis, 0)
+    pygame.draw.line(screen, config.COL_TEXT, tail, nose, 2)
+    head_left = _robot_point(cx, cy, ux, uy, px, py,
+                             0.85 * rvis, 0.28 * rvis)
+    head_right = _robot_point(cx, cy, ux, uy, px, py,
+                              0.85 * rvis, -0.28 * rvis)
+    pygame.draw.polygon(screen, config.COL_TEXT, [nose, head_left,
+                                                   head_right])
 
     label_font = fonts["label"] if fonts else pygame.font.SysFont(None, 19,
                                                                   bold=True)
@@ -352,10 +388,15 @@ def draw_robot_pose(screen, panel, pose, color, label, radius_m,
     else:
         pos = (cx, cy + rvis * 1.9)
         anchor = "midtop"
-    draw_text(screen, label, label_font, color, pos, anchor)
+    label_img = label_font.render(label, True, color)
+    label_rect = label_img.get_rect(**{anchor: pos})
+    back_rect = label_rect.inflate(8, 4)
+    pygame.draw.rect(screen, (24, 26, 32), back_rect)
+    screen.blit(label_img, label_rect)
 
 
-def draw_trails(screen, panel, points, color):
+def draw_trails(screen: pygame.Surface, panel: Panel,
+                points: list[Point], color: tuple[int, int, int]) -> None:
     """Draw a pose trail as a connected polyline in world coordinates.
 
     Inputs:
@@ -372,7 +413,8 @@ def draw_trails(screen, panel, points, color):
     pygame.draw.lines(screen, color, False, screen_points, 2)
 
 
-def draw_sensor_rays(screen, panel, snap):
+def draw_sensor_rays(screen: pygame.Surface, panel: Panel,
+                     snap: dict[str, Any]) -> None:
     """Draw the range-sensor rays from the true pose to their hit points.
 
     Inputs:
@@ -394,7 +436,11 @@ def draw_sensor_rays(screen, panel, snap):
         pygame.draw.line(screen, color, (ox, oy), (px, py), 1)
 
 
-def draw_true_world(screen, panel, snap, fonts, show_rays=True, trail=None):
+def draw_true_world(screen: pygame.Surface, panel: Panel,
+                    snap: dict[str, Any],
+                    fonts: dict[str, pygame.font.Font],
+                    show_rays: bool = True,
+                    trail: list[Point] | None = None) -> None:
     """Draw the left panel: TRUE WORLD (walls, obstacles, rays, true pose).
 
     Inputs:
@@ -420,7 +466,9 @@ def draw_true_world(screen, panel, snap, fonts, show_rays=True, trail=None):
                     "T", snap["params"]["body_radius"], "below", fonts)
 
 
-def draw_occupancy_cells(screen, panel, snap, show_unknown=True):
+def draw_occupancy_cells(screen: pygame.Surface, panel: Panel,
+                         snap: dict[str, Any],
+                         show_unknown: bool = True) -> None:
     """Draw the robot's occupancy grid cells onto the map panel.
 
     Inputs:
@@ -450,7 +498,8 @@ def draw_occupancy_cells(screen, panel, snap, show_unknown=True):
             pygame.draw.rect(screen, color, (left, top, draw_w, draw_w))
 
 
-def draw_path(screen, panel, snap):
+def draw_path(screen: pygame.Surface, panel: Panel,
+              snap: dict[str, Any]) -> None:
     """Draw the planned path and current target on the map panel.
 
     Inputs:
@@ -480,8 +529,12 @@ def draw_path(screen, panel, snap):
         pygame.draw.circle(screen, config.COL_TARGET, (tx, ty), 6, 2)
 
 
-def draw_robot_map(screen, panel, snap, fonts, show_unknown=True,
-                   trail=None, replan_flash=False):
+def draw_robot_map(screen: pygame.Surface, panel: Panel,
+                   snap: dict[str, Any],
+                   fonts: dict[str, pygame.font.Font],
+                   show_unknown: bool = True,
+                   trail: list[Point] | None = None,
+                   replan_flash: bool = False) -> None:
     """Draw the right panel: ROBOT'S MAP (grid, path, estimated pose).
 
     Inputs:
@@ -506,10 +559,11 @@ def draw_robot_map(screen, panel, snap, fonts, show_unknown=True,
                     "E", snap["params"]["body_radius"], "above", fonts)
     if replan_flash:
         pygame.draw.rect(screen, config.COL_SAFETY, panel.rect, 5,
-                         border_radius=10)
+                         border_radius=0)
 
 
-def draw_glass_card(screen, rect, source_offset=230, blur_div=10):
+def draw_glass_card(screen: pygame.Surface, rect: pygame.Rect,
+                    source_offset: int = 230, blur_div: int = 10) -> None:
     """Blit a frosted-glass card: blurred backdrop, dark tint, rounded mask.
 
     Inputs:
@@ -536,16 +590,20 @@ def draw_glass_card(screen, rect, source_offset=230, blur_div=10):
 
     mask = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
     pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(),
-                     border_radius=20)
+                     border_radius=0)
     glass = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
     glass.blit(blurred, (0, 0))
     glass.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     pygame.draw.rect(glass, (170, 180, 200, 90), glass.get_rect(), 2,
-                     border_radius=20)
+                     border_radius=0)
     screen.blit(glass, rect.topleft)
+    pygame.draw.rect(screen, config.COL_PATH,
+                     (rect.x, rect.y, 4, rect.h))
 
 
-def draw_badge(screen, text, font, color, topright):
+def draw_badge(screen: pygame.Surface, text: str, font: pygame.font.Font,
+               color: tuple[int, int, int],
+               topright: tuple[int, int]) -> None:
     """Draw a small coloured status badge.
 
     Inputs:
@@ -561,13 +619,59 @@ def draw_badge(screen, text, font, color, topright):
     w = label.get_width() + 18
     h = label.get_height() + 8
     rect = pygame.Rect(topright[0] - w, topright[1], w, h)
-    pygame.draw.rect(screen, (28, 30, 38), rect, border_radius=12)
-    pygame.draw.rect(screen, color, rect, 2, border_radius=12)
+    pygame.draw.rect(screen, (28, 30, 38), rect, border_radius=0)
+    pygame.draw.rect(screen, color, rect, 2, border_radius=0)
     screen.blit(label, label.get_rect(center=rect.center))
 
 
-def draw_hud(screen, snap, fonts, replan_flash=False):
-    """Draw the floating frosted-glass stats card (three compact lines).
+def draw_stat_tile(screen: pygame.Surface,
+                   fonts: dict[str, pygame.font.Font], label: str, value: str,
+                   value_color: tuple[int, int, int], x: int, y: int) -> None:
+    """Draw one HUD stat tile: small uppercase label above a bold value.
+
+    Inputs:
+        screen: target pygame Surface
+        fonts: dict of fonts from create_fonts()
+        label: small uppercase label text
+        value: main value text
+        value_color: RGB colour for the value
+        x, y: top-left pixel position of the tile
+    Returns:
+        None; draws onto the screen surface
+    """
+    draw_text(screen, label, fonts["stat_label"], config.COL_MUTED,
+              (x, y), "topleft")
+    draw_text(screen, value, fonts["stat_value"], value_color,
+              (x, y + 17), "topleft")
+
+
+def draw_inline_kv(screen: pygame.Surface, label: str, value: str,
+                   fonts: dict[str, pygame.font.Font], x: int, y: int,
+                   value_color: tuple[int, int, int]) -> int:
+    """Draw a small label followed by a coloured value on one line.
+
+    Inputs:
+        screen: target pygame Surface
+        label: small uppercase label text
+        value: value text in the info font
+        fonts: dict of fonts from create_fonts()
+        x, y: top-left pixel position
+        value_color: RGB colour for the value
+    Returns:
+        integer x coordinate just after the drawn value
+    """
+    lab = fonts["stat_label"].render(label, True, config.COL_MUTED)
+    screen.blit(lab, (x, y + 3))
+    x += lab.get_width() + 7
+    val = fonts["hud_info"].render(value, True, value_color)
+    screen.blit(val, (x, y))
+    return x + val.get_width()
+
+
+def draw_hud(screen: pygame.Surface, snap: dict[str, Any],
+             fonts: dict[str, pygame.font.Font],
+             replan_flash: bool = False) -> None:
+    """Draw the sharp frosted-glass stats card with tiles and chain.
 
     Inputs:
         screen: target pygame Surface
@@ -581,57 +685,107 @@ def draw_hud(screen, snap, fonts, replan_flash=False):
     rect = pygame.Rect(hx, hy, hw, hh)
     draw_glass_card(screen, rect)
 
-    p = snap["params"]
     tp = snap["true_pose"]
     ep = snap["est_pose"]
     err = math.hypot(tp[0] - ep[0], tp[1] - ep[1])
     free, occupied, unknown = snap["map_counts"]
     left_x = hx + 24
+    right_x = hx + hw - 24
 
-    line1 = (
-        f"seed {snap['seed']}   |   t {snap['time_s']:.2f} s   |   "
-        f"tick {snap['tick']}   |   {snap['status']}   |   "
-        f"collisions {snap['collisions']}"
-    )
-    draw_text(screen, line1, fonts["hud_bold"], config.COL_TEXT,
-              (left_x, hy + 14), "topleft")
+    status_color = config.COL_TEXT
+    if snap["status"] == "goal reached":
+        status_color = config.COL_GOAL
+    elif snap["status"] in ("no path", "timeout", "collision"):
+        status_color = config.COL_SAFETY
+    elif snap["status"] == "aborted":
+        status_color = config.COL_MUTED
+    if err < 0.10:
+        err_color = config.COL_TRUE_POSE
+    elif err < 0.30:
+        err_color = config.COL_TARGET
+    else:
+        err_color = config.COL_SAFETY
+    collision_color = (config.COL_SAFETY if snap["collisions"] > 0
+                       else config.COL_TEXT)
 
-    line2 = (
-        f"desired (v={fmt_number(snap['desired_v'])}, "
-        f"ω={fmt_number(snap['desired_omega'])})"
-        f"  ->  wheels (vL={fmt_number(snap['v_left'])}, "
-        f"vR={fmt_number(snap['v_right'])})"
-        f"  ->  FK (v={fmt_number(snap['fk_v'])}, "
-        f"ω={fmt_number(snap['fk_omega'])})"
-    )
-    draw_text(screen, line2, fonts["hud"], config.COL_TEXT,
-              (left_x, hy + 50), "topleft")
+    # Row 1: six stat tiles separated by thin dividers
+    tiles = [
+        ("SEED", str(snap["seed"]), config.COL_TEXT),
+        ("TIME", f"{snap['time_s']:.2f} s", config.COL_TEXT),
+        ("TICK", str(snap["tick"]), config.COL_TEXT),
+        ("STATUS", snap["status"], status_color),
+        ("COLLISIONS", str(snap["collisions"]), collision_color),
+        ("DRIFT", f"{err:.3f} m", err_color),
+    ]
+    usable_w = hw - 48
+    tile_w = usable_w / len(tiles)
+    for i, (label, value, color) in enumerate(tiles):
+        tx = int(left_x + i * tile_w)
+        draw_stat_tile(screen, fonts, label, value, color, tx, hy + 9)
+        if i > 0:
+            dx = tx - 10
+            pygame.draw.line(screen, (78, 84, 98), (dx, hy + 10),
+                             (dx, hy + 46), 1)
 
-    line3 = (
-        f"true ({tp[0]:.2f}, {tp[1]:.2f}, {math.degrees(tp[2]):.0f}°)   |   "
-        f"est ({ep[0]:.2f}, {ep[1]:.2f}, {math.degrees(ep[2]):.0f}°)   |   "
-        f"err {err:.3f} m   |   map {free} free / {occupied} occ / "
-        f"{unknown} unk"
-    )
-    draw_text(screen, line3, fonts["hud"], config.COL_TEXT,
-              (left_x, hy + 86), "topleft")
+    pygame.draw.line(screen, (78, 84, 98), (left_x, hy + 53),
+                     (right_x, hy + 53), 1)
 
-    badge_x = hx + hw - 18
+    # Row 2: kinematics chain as coloured segments
+    y2 = hy + 61
+    x = draw_inline_kv(
+        screen, "DESIRED",
+        f"v {fmt_number(snap['desired_v'])}   ω {fmt_number(snap['desired_omega'])}",
+        fonts, left_x, y2, (140, 185, 255))
+    arrow = fonts["hud_chain"].render("->", True, config.COL_MUTED)
+    x += 10
+    screen.blit(arrow, (x, y2))
+    x += arrow.get_width() + 10
+    x = draw_inline_kv(
+        screen, "WHEELS",
+        f"ωL {fmt_number(snap['omega_left'])}   ωR {fmt_number(snap['omega_right'])}",
+        fonts, x, y2, config.COL_EST_POSE)
+    x += 10
+    screen.blit(arrow, (x, y2))
+    x += arrow.get_width() + 10
+    draw_inline_kv(
+        screen, "FK",
+        f"v {fmt_number(snap['fk_v'])}   ω {fmt_number(snap['fk_omega'])}",
+        fonts, x, y2, config.COL_TRUE_POSE)
+
+    badge_x = right_x
+    if snap["replanned"] or replan_flash:
+        label = fonts["hud_small"].render("REPLAN", True, config.COL_TARGET)
+        badge_w = label.get_width() + 18
+        draw_badge(screen, "REPLAN", fonts["hud_small"], config.COL_TARGET,
+                   (badge_x, y2 - 4))
+        badge_x -= badge_w + 8
     if snap["safety_fired"]:
         label = fonts["hud_small"].render("SAFETY STOP", True,
                                            config.COL_SAFETY)
         badge_w = label.get_width() + 18
         draw_badge(screen, "SAFETY STOP", fonts["hud_small"],
-                   config.COL_SAFETY, (badge_x, hy + 10))
-        badge_x -= badge_w + 10
-    if snap["replanned"] or replan_flash:
-        label = fonts["hud_small"].render("REPLAN", True, config.COL_TARGET)
-        badge_w = label.get_width() + 18
-        draw_badge(screen, "REPLAN", fonts["hud_small"], config.COL_TARGET,
-                   (badge_x, hy + 10))
+                   config.COL_SAFETY, (badge_x, y2 - 4))
+
+    # Row 3: poses and map counts
+    y3 = hy + 93
+    x = draw_inline_kv(
+        screen, "TRUE",
+        f"({tp[0]:.2f}, {tp[1]:.2f}, {math.degrees(tp[2]):.0f}°)",
+        fonts, left_x, y3, config.COL_TRUE_POSE)
+    x += 28
+    x = draw_inline_kv(
+        screen, "EST",
+        f"({ep[0]:.2f}, {ep[1]:.2f}, {math.degrees(ep[2]):.0f}°)",
+        fonts, x, y3, config.COL_EST_POSE)
+    x += 28
+    draw_inline_kv(
+        screen, "MAP",
+        f"{free} free / {occupied} occ / {unknown} unk",
+        fonts, x, y3, config.COL_TEXT)
 
 
-def draw_end_banner(screen, snap, fonts):
+def draw_end_banner(screen: pygame.Surface, snap: dict[str, Any],
+                    fonts: dict[str, pygame.font.Font]) -> None:
     """Draw a compact centred banner when the run has ended.
 
     Inputs:
@@ -647,13 +801,14 @@ def draw_end_banner(screen, snap, fonts):
         "goal reached": "GOAL REACHED",
         "no path": "NO PATH",
         "timeout": "TIMEOUT",
+        "collision": "COLLISION",
     }
     text = labels.get(snap["status"], snap["status"].upper())
     banner = pygame.Surface((460, 76), pygame.SRCALPHA)
     banner.fill((20, 22, 28, 228))
-    pygame.draw.rect(banner, config.COL_SAFETY if snap["status"] == "no path"
-                     else config.COL_GOAL, banner.get_rect(), 3,
-                     border_radius=12)
+    pygame.draw.rect(banner, config.COL_SAFETY if snap["status"] in (
+        "no path", "collision") else config.COL_GOAL, banner.get_rect(), 3,
+        border_radius=0)
     draw_text(banner, text, fonts["title"], config.COL_TEXT,
               (230, 14), "midtop")
     draw_text(banner, "R: new run", fonts["small"], config.COL_MUTED,
@@ -662,7 +817,7 @@ def draw_end_banner(screen, snap, fonts):
         center=(config.WINDOW_W // 2, config.PANEL_TOP + config.PANEL_SIZE // 2)))
 
 
-def timeline_track_rect():
+def timeline_track_rect() -> pygame.Rect:
     """Return the replay timeline track rectangle inside the glass HUD.
 
     Inputs:
@@ -674,7 +829,8 @@ def timeline_track_rect():
     return pygame.Rect(hx + 24, hy + 118, hw - 48, 12)
 
 
-def timeline_x_for_tick(tick, first_tick, last_tick, track):
+def timeline_x_for_tick(tick: int, first_tick: int, last_tick: int,
+                        track: pygame.Rect) -> int:
     """Convert a tick number to its x coordinate on the timeline track.
 
     Inputs:
@@ -691,7 +847,8 @@ def timeline_x_for_tick(tick, first_tick, last_tick, track):
     return int(round(track.x + frac * track.w))
 
 
-def timeline_tick_from_x(x, first_tick, last_tick, track):
+def timeline_tick_from_x(x: float, first_tick: int, last_tick: int,
+                         track: pygame.Rect) -> int:
     """Convert an x pixel coordinate on the timeline to a tick number.
 
     Inputs:
@@ -708,7 +865,10 @@ def timeline_tick_from_x(x, first_tick, last_tick, track):
     return int(round(first_tick + frac * (last_tick - first_tick)))
 
 
-def draw_timeline(screen, fonts, first_tick, last_tick, current_tick, events):
+def draw_timeline(screen: pygame.Surface,
+                  fonts: dict[str, pygame.font.Font],
+                  first_tick: int, last_tick: int, current_tick: int,
+                  events: list[dict[str, Any]]) -> None:
     """Draw a scrubber timeline with event markers and current-tick handle.
 
     Inputs:
@@ -721,13 +881,13 @@ def draw_timeline(screen, fonts, first_tick, last_tick, current_tick, events):
         None; draws onto the screen surface
     """
     track = timeline_track_rect()
-    pygame.draw.rect(screen, (48, 52, 62), track, border_radius=6)
+    pygame.draw.rect(screen, (48, 52, 62), track, border_radius=0)
     handle_x = timeline_x_for_tick(current_tick, first_tick, last_tick, track)
     filled_w = max(0, handle_x - track.x)
     if filled_w > 0:
         pygame.draw.rect(screen, config.COL_PATH,
                          (track.x, track.y, filled_w, track.h),
-                         border_radius=6)
+                         border_radius=0)
     marker_colors = {
         "planned": config.COL_PATH,
         "replan": config.COL_TARGET,
@@ -742,7 +902,7 @@ def draw_timeline(screen, fonts, first_tick, last_tick, current_tick, events):
         x = timeline_x_for_tick(event["tick"], first_tick, last_tick, track)
         color = marker_colors.get(event["type"], config.COL_MUTED)
         marker = pygame.Rect(x - 2, track.y - 4, 4, track.h + 8)
-        pygame.draw.rect(screen, color, marker, border_radius=2)
+        pygame.draw.rect(screen, color, marker, border_radius=0)
     pygame.draw.circle(screen, config.COL_TEXT, (handle_x, track.centery), 7)
     pygame.draw.circle(screen, config.COL_BG, (handle_x, track.centery), 3)
     draw_text(screen, str(first_tick), fonts["small"], config.COL_MUTED,
@@ -751,8 +911,11 @@ def draw_timeline(screen, fonts, first_tick, last_tick, current_tick, events):
               (track.right, track.bottom + 3), "topright")
 
 
-def draw_frame(screen, snap, fonts, show_rays=True, show_unknown=True,
-               trails=None, replan_flash=False):
+def draw_frame(screen: pygame.Surface, snap: dict[str, Any],
+               fonts: dict[str, pygame.font.Font],
+               show_rays: bool = True, show_unknown: bool = True,
+               trails: dict[str, list[Point]] | None = None,
+               replan_flash: bool = False) -> None:
     """Draw one complete frame: true world, robot map and glass HUD.
 
     Inputs:

@@ -10,11 +10,12 @@ Usage:
 import argparse
 import math
 import sys
+from typing import Any
 
 from runlog import event_ticks, load_run
 
 
-def format_pose(pose):
+def format_pose(pose: tuple[float, float, float]) -> str:
     """Format a pose (x, y, theta) for printing.
 
     Inputs:
@@ -26,7 +27,8 @@ def format_pose(pose):
     return f"({x:.2f}, {y:.2f}, {math.degrees(theta):.0f}deg)"
 
 
-def tick_line(row, event_ticks_set=None):
+def tick_line(row: dict[str, Any],
+              event_ticks_set: set[int] | None = None) -> str:
     """Format one recorded tick row as a single text line.
 
     Inputs:
@@ -44,7 +46,8 @@ def tick_line(row, event_ticks_set=None):
         f"{mark} tick {row['tick']:4d}  t={row['time_s']:6.2f}  "
         f"{row['status']:<12}  "
         f"desired=({row['desired_v']:.2f},{row['desired_omega']:.2f})  "
-        f"wheels=({row['v_left']:.2f},{row['v_right']:.2f})  "
+        f"wheels=({row.get('omega_left', row.get('v_left', 0.0)):.2f},"
+        f"{row.get('omega_right', row.get('v_right', 0.0)):.2f})  "
         f"FK=({row['fk_v']:.2f},{row['fk_omega']:.2f})  "
         f"true={format_pose(true_pose)}  est={format_pose(est_pose)}  "
         f"err={err:.3f}  safe={int(row['safety'])}  "
@@ -53,7 +56,7 @@ def tick_line(row, event_ticks_set=None):
     )
 
 
-def print_run_summary(run, path):
+def print_run_summary(run: dict[str, Any], path: str) -> None:
     """Print the run file summary (params, final state, counts).
 
     Inputs:
@@ -85,7 +88,7 @@ def print_run_summary(run, path):
         print(f"params   : {shown}")
 
 
-def print_events(run):
+def print_events(run: dict[str, Any]) -> None:
     """Print the run event table with poses at each event tick.
 
     Inputs:
@@ -111,7 +114,8 @@ def print_events(run):
         print(f"tick {tick:4d}  {event['type']:<12} {extras}{pose_text}")
 
 
-def find_tick_row(run, tick_number):
+def find_tick_row(run: dict[str, Any],
+                  tick_number: int) -> dict[str, Any] | None:
     """Find a recorded tick row by tick number.
 
     Inputs:
@@ -126,7 +130,7 @@ def find_tick_row(run, tick_number):
     return None
 
 
-def print_tick(run, tick_number):
+def print_tick(run: dict[str, Any], tick_number: int) -> None:
     """Print one tick row in full.
 
     Inputs:
@@ -146,7 +150,8 @@ def print_tick(run, tick_number):
         print(f"path cells: {len(row['path'])} (first {row['path'][:3]} ...)")
 
 
-def print_around(run, tick_number, window):
+def print_around(run: dict[str, Any], tick_number: int,
+                 window: int) -> None:
     """Print recorded ticks within +/- window of a tick, marking events.
 
     Inputs:
@@ -167,7 +172,7 @@ def print_around(run, tick_number, window):
         print(tick_line(row, ev_set))
 
 
-def main():
+def main() -> None:
     """Parse arguments and inspect the requested saved run file.
 
     Inputs:

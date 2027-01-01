@@ -12,11 +12,13 @@ import math
 import os
 import zlib
 from datetime import datetime
+from typing import Any
 
 import config
+from core.types import Grid, Params, Point
 
 
-def _grid_shape(params):
+def _grid_shape(params: Params) -> tuple[int, int]:
     """Compute occupancy-grid rows and columns from the parameters.
 
     Inputs:
@@ -29,7 +31,7 @@ def _grid_shape(params):
     return rows, cols
 
 
-def encode_grid(cells):
+def encode_grid(cells: Grid) -> str:
     """Encode a 2D occupancy grid as a zlib-compressed base64 string.
 
     Inputs:
@@ -43,7 +45,7 @@ def encode_grid(cells):
     return base64.b64encode(zlib.compress(bytes(raw), 9)).decode("ascii")
 
 
-def decode_grid(text, rows, cols):
+def decode_grid(text: str, rows: int, cols: int) -> Grid:
     """Decode a compressed occupancy grid back into a 2D list.
 
     Inputs:
@@ -63,7 +65,8 @@ def decode_grid(text, rows, cols):
 class RunRecorder:
     """Collect per-tick snapshots, events and map keyframes for one run."""
 
-    def __init__(self, params, angles, keyframe_every=None):
+    def __init__(self, params: Params, angles: list[float],
+                 keyframe_every: int | None = None) -> None:
         """Create a recorder for a run with the given parameters.
 
         Inputs:
@@ -94,7 +97,7 @@ class RunRecorder:
         self._last_key_tick = None
         self.rows, self.cols = _grid_shape(params)
 
-    def _add_event(self, tick, event_type, **details):
+    def _add_event(self, tick: int, event_type: str, **details: Any) -> None:
         """Append one event to the run log.
 
         Inputs:
@@ -108,7 +111,7 @@ class RunRecorder:
         event.update(details)
         self.events.append(event)
 
-    def record(self, snap):
+    def record(self, snap: dict[str, Any]) -> None:
         """Record one tick snapshot (called after each SimSession.step()).
 
         Inputs:
@@ -132,8 +135,8 @@ class RunRecorder:
             "est": [round(v, 5) for v in snap["est_pose"]],
             "desired_v": round(snap["desired_v"], 5),
             "desired_omega": round(snap["desired_omega"], 5),
-            "v_left": round(snap["v_left"], 5),
-            "v_right": round(snap["v_right"], 5),
+            "omega_left": round(snap["omega_left"], 5),
+            "omega_right": round(snap["omega_right"], 5),
             "fk_v": round(snap["fk_v"], 5),
             "fk_omega": round(snap["fk_omega"], 5),
             "safety": bool(snap["safety_fired"]),
@@ -175,7 +178,7 @@ class RunRecorder:
             })
             self._last_key_tick = tick
 
-    def mark_aborted(self):
+    def mark_aborted(self) -> None:
         """Mark a still-running recording as aborted by the user.
 
         Inputs:
@@ -188,7 +191,7 @@ class RunRecorder:
             self.ticks[-1]["status"] = "aborted"
             self._add_event(self.ticks[-1]["tick"], "aborted")
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         """Build the complete serialisable run document.
 
         Inputs:
@@ -211,7 +214,7 @@ class RunRecorder:
             "goal": self.goal,
         }
 
-    def save(self, path=None):
+    def save(self, path: str | None = None) -> str:
         """Write the run log to JSON, creating the runs directory if needed.
 
         Inputs:
@@ -228,7 +231,7 @@ class RunRecorder:
         return target
 
 
-def load_run(path):
+def load_run(path: str) -> dict[str, Any]:
     """Load a saved run JSON file.
 
     Inputs:
@@ -245,7 +248,7 @@ def load_run(path):
     return run
 
 
-def event_ticks(run):
+def event_ticks(run: dict[str, Any]) -> list[int]:
     """Return sorted unique tick numbers that have events.
 
     Inputs:
@@ -256,7 +259,7 @@ def event_ticks(run):
     return sorted({event["tick"] for event in run.get("events", [])})
 
 
-def list_saved_runs(limit=50):
+def list_saved_runs(limit: int = 50) -> list[dict[str, Any]]:
     """List summaries of saved run files newest first.
 
     Inputs:
@@ -305,7 +308,7 @@ def list_saved_runs(limit=50):
 class RunReplay:
     """Build view snapshots from a loaded run, decoding grids on demand."""
 
-    def __init__(self, run):
+    def __init__(self, run: dict[str, Any]) -> None:
         """Prepare replay helpers for a loaded run.
 
         Inputs:
@@ -322,7 +325,7 @@ class RunReplay:
             kf["tick"]: kf["grid"] for kf in run.get("keyframes", [])
         }
 
-    def grid_at(self, tick):
+    def grid_at(self, tick: int) -> Grid:
         """Return the occupancy grid from the latest keyframe at/before tick.
 
         Inputs:
@@ -343,7 +346,7 @@ class RunReplay:
                 self._keyframes_by_tick[key_tick], self.rows, self.cols)
         return self._grid_cache[key_tick]
 
-    def snapshot_at(self, index):
+    def snapshot_at(self, index: int) -> dict[str, Any]:
         """Build a view-compatible snapshot for one recorded tick index.
 
         Inputs:
@@ -380,8 +383,8 @@ class RunReplay:
             "desired_omega": tick["desired_omega"],
             "v": tick["fk_v"],
             "omega": tick["fk_omega"],
-            "v_left": tick["v_left"],
-            "v_right": tick["v_right"],
+            "omega_left": tick.get("omega_left", tick.get("v_left", 0.0)),
+            "omega_right": tick.get("omega_right", tick.get("v_right", 0.0)),
             "fk_v": tick["fk_v"],
             "fk_omega": tick["fk_omega"],
             "safety_fired": tick["safety"],
@@ -390,7 +393,7 @@ class RunReplay:
             "collided": tick["collisions"] > 0,
         }
 
-    def trails_at(self, index):
+    def trails_at(self, index: int) -> dict[str, list[Point]]:
         """Build true and estimated pose trails up to the given tick index.
 
         Inputs:

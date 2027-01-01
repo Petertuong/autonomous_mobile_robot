@@ -1,10 +1,14 @@
 """Pygame replay viewer for a saved capstone run file."""
 
+from __future__ import annotations
+
+from typing import Any
+
 import pygame
 
-import config
+from ui import theme as config
 from runlog import RunReplay, event_ticks, load_run
-from view import (
+from ui.view import (
     create_fonts,
     draw_frame,
     draw_text,
@@ -14,7 +18,8 @@ from view import (
 )
 
 
-def _event_target_index(ticks, current_index, ev_ticks, direction):
+def _event_target_index(ticks: list[dict[str, Any]], current_index: int,
+                        ev_ticks: list[int], direction: int) -> int:
     """Find the tick index of the previous or next event.
 
     Inputs:
@@ -42,7 +47,8 @@ def _event_target_index(ticks, current_index, ev_ticks, direction):
     return current_index
 
 
-def _index_for_tick(tick_to_index, tick, count):
+def _index_for_tick(tick_to_index: dict[int, int], tick: int,
+                    count: int) -> int:
     """Map a tick number to the nearest available tick index.
 
     Inputs:
@@ -60,7 +66,8 @@ def _index_for_tick(tick_to_index, tick, count):
     return tick_to_index[nearest]
 
 
-def _scrub_to_x(x, ticks, track, tick_to_index):
+def _scrub_to_x(x: float, ticks: list[dict[str, Any]],
+                track: pygame.Rect, tick_to_index: dict[int, int]) -> int:
     """Convert a mouse x on the timeline track to a tick index.
 
     Inputs:
@@ -77,7 +84,8 @@ def _scrub_to_x(x, ticks, track, tick_to_index):
     return _index_for_tick(tick_to_index, tick, len(ticks))
 
 
-def run_replay_session(screen, fonts, path):
+def run_replay_session(screen: pygame.Surface,
+                       fonts: dict[str, pygame.font.Font], path: str) -> str:
     """Run the replay viewer inside an existing pygame window.
 
     Inputs:
@@ -198,7 +206,7 @@ def run_replay_session(screen, fonts, path):
         clock.tick(config.FPS)
 
 
-def run_replay(path):
+def run_replay(path: str) -> None:
     """Open the standalone pygame replay viewer for a saved run file.
 
     Inputs:

@@ -7,13 +7,11 @@ planner, map and controller must never import from or receive this object.
 import math
 import random
 
-from robot import forward_kinematics, integrate_pose
+from core.kinematics import forward_kinematics, integrate_pose
+from core.types import Params, Pose, Rect, WheelRates
 
 
-Rect = tuple  # (x_min, y_min, x_max, y_max) in metres
-
-
-def make_walls(map_w, map_h, t):
+def make_walls(map_w: float, map_h: float, t: float) -> list[Rect]:
     """Build the known border walls of the building.
 
     Inputs:
@@ -31,7 +29,8 @@ def make_walls(map_w, map_h, t):
     ]
 
 
-def circle_rect_collision(cx, cy, radius, rect):
+def circle_rect_collision(cx: float, cy: float, radius: float,
+                          rect: Rect) -> bool:
     """Check whether a circle overlaps an axis-aligned rectangle.
 
     Inputs:
@@ -47,7 +46,8 @@ def circle_rect_collision(cx, cy, radius, rect):
     return (cx - nx) ** 2 + (cy - ny) ** 2 < radius ** 2
 
 
-def ray_rect_distance(ox, oy, dx, dy, rect, max_range):
+def ray_rect_distance(ox: float, oy: float, dx: float, dy: float,
+                      rect: Rect, max_range: float) -> float | None:
     """Distance along a ray to a rectangle (ray-AABB slab intersection).
 
     Inputs:
@@ -83,7 +83,7 @@ def ray_rect_distance(ox, oy, dx, dy, rect, max_range):
 class World:
     """The true simulated world (never given to the robot's planner/map)."""
 
-    def __init__(self, p):
+    def __init__(self, p: Params) -> None:
         """Create the true world from the parameter dictionary.
 
         Inputs:
@@ -102,7 +102,7 @@ class World:
         self.collided = False
 
     # ------------------------------------------------------------------
-    def _make_obstacles(self):
+    def _make_obstacles(self) -> list[Rect]:
         """Place random obstacle rectangles that keep clear of S and G.
 
         Inputs:
@@ -131,7 +131,7 @@ class World:
         return rects
 
     @staticmethod
-    def _near(rect, x, y, clearance):
+    def _near(rect: Rect, x: float, y: float, clearance: float) -> bool:
         """Check whether point (x, y) is within clearance of rect.
 
         Inputs:
@@ -146,7 +146,7 @@ class World:
                 ymin - clearance <= y <= ymax + clearance)
 
     @staticmethod
-    def _overlap(a, b):
+    def _overlap(a: Rect, b: Rect) -> bool:
         """Check whether two axis-aligned rectangles overlap.
 
         Inputs:
@@ -157,7 +157,7 @@ class World:
         return not (a[2] <= b[0] or b[2] <= a[0] or
                     a[3] <= b[1] or b[3] <= a[1])
 
-    def all_rects(self):
+    def all_rects(self) -> list[Rect]:
         """Return every solid rectangle of the true world.
 
         Inputs:
@@ -168,7 +168,7 @@ class World:
         return self.walls + self.obstacles
 
     # ------------------------------------------------------------------
-    def raycast(self, pose, angle, max_range):
+    def raycast(self, pose: Pose, angle: float, max_range: float) -> float:
         """Cast one ray from a pose in the true world.
 
         Inputs:
@@ -187,7 +187,8 @@ class World:
                 best = d
         return best
 
-    def cast_rays(self, pose, angles, max_range):
+    def cast_rays(self, pose: Pose, angles: list[float],
+                  max_range: float) -> list[float]:
         """Cast a fan of rays relative to the robot heading.
 
         Inputs:
@@ -201,7 +202,7 @@ class World:
         return [self.raycast(pose, theta + a, max_range) for a in angles]
 
     # ------------------------------------------------------------------
-    def collides(self, x, y, radius):
+    def collides(self, x: float, y: float, radius: float) -> bool:
         """Check whether a robot body circle collides with walls/obstacles.
 
         Inputs:
@@ -215,11 +216,12 @@ class World:
             return True
         return any(circle_rect_collision(x, y, radius, r) for r in self.all_rects())
 
-    def step(self, v_left, v_right, r, L, dt):
-        """Move the true robot by one tick using only its wheel speeds.
+    def step(self, wheel_rates: WheelRates, r: float, L: float,
+             dt: float) -> None:
+        """Move the true robot by one tick using only its wheel rates.
 
         Inputs:
-            v_left, v_right: linear speed of the left/right wheel (m/s)
+            wheel_rates: capped (omega_L, omega_R) wheel angular rates (rad/s)
             r: wheel radius (m)
             L: distance between the two wheels, wheelbase (m)
             dt: tick duration (s)
@@ -227,8 +229,8 @@ class World:
             None; updates self.pose, or sets self.collided and keeps the old
             pose when the new position would collide
         """
-        v, omega = forward_kinematics(v_left, v_right, r, L)
-        x, y, theta = integrate_pose(self.pose, v, omega, dt)
+        velocity = forward_kinematics(wheel_rates, r, L)
+        x, y, theta = integrate_pose(self.pose, velocity, dt)
         if self.collides(x, y, self.p["body_radius"]):
             self.collided = True
             return

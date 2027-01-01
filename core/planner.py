@@ -1,6 +1,9 @@
 """ROBOT'S PLANNER (R4): BFS path on the inflated planning grid."""
 
+import math
 from collections import deque
+
+from core.types import Cell, Path, PlanningGrid, Point
 
 # 8-connected neighbours: (d_row, d_col)
 NEIGHBOURS = [
@@ -9,7 +12,8 @@ NEIGHBOURS = [
 ]
 
 
-def plan_path(planning_grid, start, goal):
+def plan_path(planning_grid: PlanningGrid, start: Cell,
+              goal: Cell) -> Path | None:
     """R4 breadth-first search for a path on the inflated planning grid.
 
     Inputs:
@@ -61,7 +65,8 @@ def plan_path(planning_grid, start, goal):
     return path
 
 
-def nearest_unblocked(planning_grid, cell):
+def nearest_unblocked(planning_grid: PlanningGrid,
+                      cell: Cell) -> Cell | None:
     """Find the nearest unblocked cell to `cell` (itself if already free).
 
     Handles the case where the robot's own cell is blocked by inflation.
@@ -95,7 +100,47 @@ def nearest_unblocked(planning_grid, cell):
     return None
 
 
-def path_blocked(path, planning_grid):
+def nearest_unblocked_goal(planning_grid: PlanningGrid, goal: Point,
+                           cell: float, tolerance: float) -> Cell | None:
+    """Find a reachable unblocked goal cell within tolerance of the goal point.
+
+    When inflation blocks the exact goal cell (for example because a shifted
+    occupancy cell near a wall inflates over it), plan to the closest
+    unblocked cell whose centre still lies within the goal tolerance.
+
+    Inputs:
+        planning_grid: 2D bool array [row][col], True = blocked
+        goal: goal point (x, y) in metres
+        cell: occupancy-grid cell size in metres
+        tolerance: goal tolerance in metres (target_tol)
+    Returns:
+        cell (row, col) to plan to, or None when no unblocked cell is close
+        enough to the goal
+    """
+    rows = len(planning_grid)
+    cols = len(planning_grid[0]) if rows else 0
+    gr = int(math.floor(goal[1] / cell))
+    gc = int(math.floor(goal[0] / cell))
+    if 0 <= gr < rows and 0 <= gc < cols and not planning_grid[gr][gc]:
+        return gr, gc
+    radius = int(math.ceil(tolerance / cell)) + 1
+    best = None
+    best_dist = None
+    for r in range(max(0, gr - radius), min(rows, gr + radius + 1)):
+        for c in range(max(0, gc - radius), min(cols, gc + radius + 1)):
+            if planning_grid[r][c]:
+                continue
+            cx = (c + 0.5) * cell
+            cy = (r + 0.5) * cell
+            dist = math.hypot(cx - goal[0], cy - goal[1])
+            if dist <= tolerance + 1e-9 and (
+                    best_dist is None or dist < best_dist):
+                best = (r, c)
+                best_dist = dist
+    return best
+
+
+def path_blocked(path: Path | None, planning_grid: PlanningGrid) -> bool:
     """Check whether a planned path is now blocked.
 
     Inputs:
