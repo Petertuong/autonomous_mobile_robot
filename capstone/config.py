@@ -16,6 +16,27 @@ margin = 0.05           # m, extra clearance around the body, used for planning 
 # controller = "simple"  # "simple" or "dwa"
 # drive_speed = 0.4      # m/s, speed of the simple controller, leaves room for turning
 
+# DWA
+max_acceleration = 1.0       # m/s^2, changes v by at most 0.05 m/s per tick
+max_turn_acceleration = 4.0  # rad/s^2, changes omega by at most 0.2 rad/s per tick
+num_v_samples = 7            # values of v tried per tick
+num_omega_samples = 15       # values of omega tried per tick, 7 * 15 = 105 arcs
+horizon = 1.5                # s, how far ahead each arc is simulated
+heading_weight = 1.0    # alpha in eq. (13), facing the target; tune the three weights in the simulation
+clearance_weight = 0.2  # beta in eq. (13), a free arc
+speed_weight = 0.2      # gamma in eq. (13), driving fast
+
+# Driving along the path
+goal_tolerance = 0.15  # m, the goal is reached when the robot's center is this close
+lookahead = 0.6        # m, DWA's target is the path point this far ahead
+
+# Recovery, when the robot can't continue
+stuck_distance = 0.1              # m, moving less than this counts as standing still
+stuck_time = 3.0                  # s, standing still this long counts as stuck
+recovery_turn_speed = 1.5         # rad/s, turning on the spot to look around
+recovery_turn_angle = math.pi / 2 # rad, turned per try, one field of view
+max_failed_tries = 3              # then the status becomes "no path"
+
 # Wheel encoders
 encoder_noise = 0.01  # standard deviation of the relative error, no unit
 

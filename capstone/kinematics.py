@@ -5,12 +5,13 @@ from config import r, L
 
 import numpy as np
 
-def inverse_kinematics(v: float, omega: float) -> WheelRates:
+def inverse_kinematics(velocity: Velocity) -> WheelRates:
     """Find the wheel rates that give the wanted speed v (m/s) and turn rate omega (rad/s).
 
     Returns: (omega_L, omega_R) in rad/s, not capped.
     Written by: Tuong
     """
+    v, omega = velocity
     
     w_R = (v + omega * L / 2) / r
     w_L = (v - omega * L / 2) / r
@@ -18,13 +19,13 @@ def inverse_kinematics(v: float, omega: float) -> WheelRates:
     return (w_L, w_R)
 
 
-# def limit_wheel_speeds(wheel_rates: WheelRates) -> WheelRates:
-#     """Scale both rates by the same factor if either exceeds the maximum wheel speed.
+def limit_wheel_speeds(wheel_rates: WheelRates) -> WheelRates:
+    """Scale both rates by the same factor if either exceeds the maximum wheel speed.
 
-#     Returns: the capped (omega_L, omega_R) in rad/s.
-#     Written by: Tuong
-#     """
-#     raise NotImplementedError
+    Returns: the capped (omega_L, omega_R) in rad/s.
+    Written by: Tuong
+    """
+    raise NotImplementedError
 
 
 
@@ -44,7 +45,7 @@ def forward_kinematics(wheel_rates: WheelRates) -> Velocity:
     return (forward_linear_velocity, omega)
 
 
-def integrate_pose(pose: Pose, v: float, omega: float, dt: float) -> Pose:
+def integrate_pose(pose: Pose, velocity: Velocity, dt: float) -> Pose:
     """Move the pose by v and omega for dt seconds. 
     From the robot knowledge, we get the true (estimated) position of the robot
 
@@ -52,7 +53,7 @@ def integrate_pose(pose: Pose, v: float, omega: float, dt: float) -> Pose:
     Written by: Tuong
     """
     theta = pose[2]
-
+    v, omega = velocity
     # rotates a velocity from the robot's frame into the building's frame
     rotation_matrix = np.array([[np.cos(theta), -np.sin(theta), 0],
                                 [np.sin(theta), np.cos(theta), 0],
