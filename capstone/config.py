@@ -22,6 +22,9 @@ max_turn_acceleration = 4.0  # rad/s^2, changes omega by at most 0.2 rad/s per t
 num_v_samples = 7            # values of v tried per tick
 num_omega_samples = 15       # values of omega tried per tick, 7 * 15 = 105 arcs
 horizon = 1.5                # s, how far ahead each arc is simulated
+heading_weight = 1.0    # alpha in eq. (13), facing the target; tune the three weights in the simulation
+clearance_weight = 0.2  # beta in eq. (13), a free arc
+speed_weight = 0.2      # gamma in eq. (13), driving fast
 
 # Wheel encoders
 encoder_noise = 0.01  # standard deviation of the relative error, no unit
